@@ -9,7 +9,7 @@ Odoo is authoritative for integration configuration, maker/checker identity, imm
 ## Data flow
 
 1. A company-scoped connection reads service credentials from environment variables.
-2. Bounded, ordered GET requests synchronize portfolio/reference records. Unique `(backend, kind, remote_id)` keys prevent duplicate mirrors.
+2. Ordered GET requests synchronize portfolio/reference records. Paged responses retain the 50-page/200-row cap; an array response is consumed as one whole response. Unique `(backend, kind, remote_id)` keys prevent duplicate mirrors. Per-resource savepoints isolate expected remote/data failures during a full sweep; they are not persisted page checkpoints.
 3. Operators enter data in a typed native form. Related records must match the connection and resource type; arbitrary API payloads/routes are unavailable.
 4. Submission creates an immutable command containing the maker, payload, SHA-256 digest and UUID idempotency key.
    Create commands without an operator-provided external reference receive `MFIERP-<UUID>` before review, preserving a stable remote correlation reference for that submission.
@@ -48,6 +48,14 @@ Portfolio list refresh and financial detail refresh are distinct timestamps. Onl
 The projection exists to support native searchable Odoo lists and account detail views without an HTTP request per cell, not to become a mutable operational master. The integration administrator owns cache access and refresh. Commands preserve reviewed request/audit data; snapshots have a different retention purpose. Deployment acceptance must define cache retention/deletion and command audit retention according to the organization's policies. No production PII retention policy is assumed by this development release.
 
 Sync preserves historical records absent from a later response; it does not infer deletions. Use timestamps and remote detail refresh to distinguish stale snapshots. The first list response may omit summaries: financial amounts are unverified until a financial-detail timestamp exists.
+
+## Synchronization boundary in 20.0.11.0.0
+
+A full sync takes a non-waiting row lock on its connection and reads the 13 registered resources independently. Each resource's rows are applied within one savepoint: a recognized remote or response-data failure discards that attempt's changes, then records a scrubbed failure and continues with the next resource. Successful resource changes and diagnostics are committed by the surrounding Odoo transaction. An unexpected uncaught failure can still roll back that transaction; there is no durable per-page progress or resume mechanism.
+
+`mfierp.sync` has one row per connection/resource and a global company boundary, with read access restricted to MFIERP administrators. Public create/write/delete is rejected in Python as well as access policies. It retains last attempt/success/failure, last successful processed-row count, last-attempt duration, cumulative failure count and a fixed error category/HTTP status. It stores no exception text, response body, credentials or remote URL. The aggregate `last_sync` advances only after every registered resource succeeds. Repeated full syncs and identity changes use the same connection lock; a busy cron attempt is skipped without replacing its active worker's status.
+
+Connection company, URL, tenant, environment and runtime pins are frozen after existing snapshots, commands, datatables **or any synchronization status**, including a failed first attempt. This prevents repointing diagnostic history to another remote identity. A new connection is required for those changes. The lock scope does not make manual detail reads or all upserts globally concurrent-safe. Source-ID and reviewed nested-shape validation rejects malformed data; financial projections and freshness rules remain unchanged. See [SYNCHRONIZATION.md](SYNCHRONIZATION.md) for recovery and the remaining pagination, checkpoint, concurrency and capacity work.
 
 ## Odoo version policy
 

@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 import os
 import re
+from time import monotonic
+
+from psycopg2.errors import LockNotAvailable
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from ..services.fineract import FineractClient, FineractError, validate_url
+from ..services.fineract import FineractClient, FineractDataError, FineractError, validate_url
 from ..services.operations import RESOURCES
 
 
@@ -35,6 +38,13 @@ class MfierpBackend(models.Model):
     last_sync = fields.Datetime(readonly=True)
     sync_status = fields.Char(readonly=True)
     record_ids = fields.One2many("mfierp.record", "backend_id")
+    sync_ids = fields.One2many("mfierp.sync", "backend_id", readonly=True, groups="mfierp.group_manager")
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su and any({"last_sync", "sync_status"} & vals.keys() for vals in vals_list):
+            raise AccessError(_("Synchronization metadata is maintained by the connection workflow."))
+        return super().create(vals_list)
 
     @api.constrains("base_url", "tenant", "credential_prefix", "timeout")
     def _check_configuration(self):
@@ -51,13 +61,30 @@ class MfierpBackend(models.Model):
                 raise ValidationError(_("Timeout must be between 5 and 120 seconds."))
 
     def write(self, vals):
+        if not self.env.su and {"last_sync", "sync_status"} & vals.keys():
+            raise AccessError(_("Synchronization metadata is read-only."))
         if {"company_id", "base_url", "tenant", "environment", "expected_version", "expected_commit"} & vals.keys():
-            for backend in self:
+            self.check_access("write")
+            for backend in self.sorted("id"):
+                # Check history only after acquiring the same connection lock as
+                # sync; a queued write must not repoint a newly used connection.
+                backend._lock_connection()
                 if (self.env["mfierp.record"].sudo().search_count([("backend_id", "=", backend.id)])
                         or self.env["mfierp.command"].sudo().search_count([("backend_id", "=", backend.id)])
-                        or self.env["mfierp.datatable"].sudo().search_count([("backend_id", "=", backend.id)])):
+                        or self.env["mfierp.datatable"].sudo().search_count([("backend_id", "=", backend.id)])
+                        or self.env["mfierp.sync"].sudo().search_count([("backend_id", "=", backend.id)])):
                     raise UserError(_("Create a new connection to change company, URL, tenant, environment or runtime pin after use."))
         return super().write(vals)
+
+    def _lock_connection(self):
+        self.ensure_one()
+        self.check_access("read")
+        try:
+            with self.env.cr.savepoint():
+                self.env.cr.execute("SELECT id FROM mfierp_backend WHERE id = %s FOR UPDATE NOWAIT", [self.id])
+        except LockNotAvailable as exc:
+            raise UserError(_("This connection is busy. Wait for its synchronization or configuration change to finish.")) from exc
+        self.invalidate_recordset()
 
     def _client(self):
         self.ensure_one()
@@ -114,22 +141,58 @@ class MfierpBackend(models.Model):
         self.check_access("read")
         if not self.env.user.has_group("mfierp.group_manager"):
             raise AccessError(_("Only MFIERP administrators can synchronize connections."))
-        try:
-            self._sync()
-        except FineractError as exc:
-            raise UserError(str(exc)) from exc
-        return True
+        result = self._sync()
+        return {"type": "ir.actions.client", "tag": "display_notification", "params": {
+            "title": _("Portfolio Synchronization"),
+            "message": _("%s resources read successfully; %s failed. Review the per-resource status on this connection.",
+                result["succeeded"], result["failed"]),
+            "type": "warning" if result["failed"] else "success", "sticky": bool(result["failed"])}}
 
     def _sync(self):
         self.ensure_one()
-        client = self._client()
-        count = 0
+        self._lock_connection()
+        statuses = self.env["mfierp.sync"]
+        try:
+            client = self._client()
+        except UserError:
+            attempted_at = fields.Datetime.now()
+            for kind in RESOURCES:
+                statuses._for_resource(self, kind)._record_failure(attempted_at, 0, "configuration")
+            self.sudo().write({"sync_status": _("No resources read: check connection configuration. Previous snapshots retained.")})
+            return {"succeeded": 0, "failed": len(RESOURCES), "rows": 0}
+        count = succeeded = failed = 0
         for kind, (path, _label) in RESOURCES.items():
-            for page in client.pages(path):
-                for row in page:
-                    self.env["mfierp.record"]._upsert(self, kind, row)
-                    count += 1
-        self.sudo().write({"last_sync": fields.Datetime.now(), "sync_status": _("Synchronized %s records", count)})
+            status = statuses._for_resource(self, kind)
+            attempted_at, started = fields.Datetime.now(), monotonic()
+            rows = 0
+            try:
+                # The resource is atomic: a later-page error discards all rows
+                # from this attempt, while other resources can still commit.
+                with self.env.cr.savepoint():
+                    for page in client.pages(path):
+                        for row in page:
+                            self.env["mfierp.record"]._upsert(self, kind, row)
+                            rows += 1
+            except FineractDataError:
+                status._record_failure(attempted_at, max(0, monotonic() - started), "invalid_data")
+                failed += 1
+            except FineractError as exc:
+                code = exc.status if type(exc.status) is int and 100 <= exc.status <= 599 else 0
+                category = "authorization" if code in {401, 403} else "rate_limited" if code == 429 else "remote_http" if code else "remote_read"
+                status._record_failure(attempted_at, max(0, monotonic() - started), category, code)
+                failed += 1
+            except (TypeError, ValueError):
+                status._record_failure(attempted_at, max(0, monotonic() - started), "invalid_data")
+                failed += 1
+            else:
+                status._record_success(attempted_at, max(0, monotonic() - started), rows)
+                succeeded += 1
+                count += rows
+        values = {"sync_status": _("%s resources read; %s failed; %s rows processed in successful reads.", succeeded, failed, count)}
+        if not failed:
+            values["last_sync"] = fields.Datetime.now()
+        self.sudo().write(values)
+        return {"succeeded": succeeded, "failed": failed, "rows": count}
 
     @api.model
     def _cron_sync(self):
@@ -137,5 +200,7 @@ class MfierpBackend(models.Model):
             try:
                 with self.env.cr.savepoint():
                     backend._sync()
-            except (FineractError, UserError):
-                backend.write({"sync_status": _("Synchronization failed. Check remote permissions and connectivity; previous snapshots retained.")})
+            except UserError:
+                # A busy connection has an active worker; do not overwrite its
+                # status or turn a lock conflict into an unbounded retry loop.
+                continue

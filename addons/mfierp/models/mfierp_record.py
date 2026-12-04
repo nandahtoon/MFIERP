@@ -4,7 +4,7 @@ from datetime import date
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from ..services.fineract import FineractError
+from ..services.fineract import FineractDataError, FineractError
 from ..services.datatables import APPLICATIONS
 from ..services.operations import RESOURCES
 
@@ -70,8 +70,13 @@ class MfierpRecord(models.Model):
 
     @api.model
     def _upsert(self, backend, kind, row):
-        if not isinstance(row, dict) or not isinstance(row.get("id"), int):
-            raise FineractError("Remote record is missing an integer identifier.")
+        if not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= 0:
+            raise FineractDataError("Remote record is missing a positive integer identifier.")
+        for name in ("currency", "summary", "timeline"):
+            if row.get(name) is not None and not isinstance(row[name], dict):
+                raise FineractDataError("Remote record has an invalid mapping field.")
+        if row.get("status") is not None and not isinstance(row["status"], (dict, str)):
+            raise FineractDataError("Remote record has an invalid status field.")
         status = row.get("status") or {}
         currency = row.get("currency") or {}
         summary = row.get("summary") or {}

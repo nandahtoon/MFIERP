@@ -5,3 +5,4 @@ from . import mfierp_command
 from . import mfierp_capability
 from . import mfierp_upload
 from . import mfierp_datatable
+from . import mfierp_sync

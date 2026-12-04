@@ -1,4 +1,4 @@
-# Validation record — updated 2026-11-21
+# Validation record — updated 2026-12-04
 
 ## Proven locally
 
@@ -7,8 +7,8 @@
 | Python service/workspace/inventory/datatable/administration/audit/lifecycle tests | 126 passed |
 | Ruff (Python syntax, undefined/unused names, selected correctness checks) | Passed |
 | Python compilation, XML parsing, manifest resources and Git whitespace checks | Passed |
-| Clean Odoo 20 install and post-install ORM/workflow tests | 65 passed locally, 0 failures/errors |
-| Odoo 20 upgrade and post-install ORM/workflow tests | 65 passed locally, 0 failures/errors |
+| Clean Odoo 20 install and post-install ORM/workflow tests | 76 passed locally, 0 failures/errors |
+| Odoo 20 upgrade and post-install ORM/workflow tests | 76 passed locally, 0 failures/errors |
 | CE optional-app absence and empty-core uninstall | Passed on isolated test databases; populated-target guards retained |
 | Public Oracle staging HTTPS web root and runtime config | HTTP 200 |
 | Public Oracle staging health | HTTP 200, UP |
@@ -100,4 +100,22 @@ The guarded shell harness passed against `mfierp_test_wp01_final_clean` and, aft
 
 Eleven new offline guard/orchestration tests bring the pure suite to **126 passed**; Ruff passed. Independent agent technical review found no material lifecycle issue. The new CI step follows clean install/upgrade and uses the same explicit test-only flags. Exact-head CI must pass after this increment is published. The new `CURATED-REQ-ERP01-CE-LIFECYCLE` row is only `SOURCE_MAPPED`; totals are **8,064 rows, 8,047 NOT_MAPPED, 13 SOURCE_MAPPED, four approval gates**. Full CE/EE and financial acceptance remain open. See [the edition matrix](EDITION_TEST_MATRIX.md) for actual public CE source findings and unimplemented optional adapters.
 
-Current matrix SHA-256: CSV `17fd5ed8a1a76fc725199b0d15c4ab00e48c602b49f5e2286b93344535782dbc`; summary `c9e98b995db421d69e9c9c05d3b48c44c13570117a2696c6c7ddfa157e2efecd`. Offline schema, source identity, curated-row and summary consistency tests passed.
+CE-checkpoint matrix SHA-256: CSV `17fd5ed8a1a76fc725199b0d15c4ab00e48c602b49f5e2286b93344535782dbc`; summary `c9e98b995db421d69e9c9c05d3b48c44c13570117a2696c6c7ddfa157e2efecd`. Offline schema, source identity, curated-row and summary consistency tests passed.
+
+The lifecycle increment was published as `4a6027f11af223145dad12fd2368e4affcc483b0`; exact-head [PR CI 44918116696](https://github.com/nandahtoon/MFIERP/actions/runs/44918116696) and [push CI 44918005558](https://github.com/nandahtoon/MFIERP/actions/runs/44918005558) passed services, CE install/upgrade and the actual empty-core uninstall step. This remains a historical v10 checkpoint.
+
+## WP07 resource refresh isolation — 2026-12-04
+
+Version `20.0.11.0.0` adds per-resource savepoints and manager-only, company-bound read-only diagnostics. Recognized failures retain that resource's previous snapshots and successful-read evidence while other resource reads can commit. The aggregate last-sync time advances only when all 13 resources succeed. Unknown application/database failures can still roll back the surrounding transaction. No page checkpoint, traversal-resume, delta-sync or global concurrent-upsert guarantee is claimed.
+
+The final source-runtime clean install (`mfierp_test_sync_final_clean`, `.research/sync-final-clean.log`) passed **76 Odoo tests, zero failures/errors**. A separately archived published v10 addon at `4a6027f` was installed in `mfierp_test_wp11_upgrade` and passed its 65-test baseline (`.research/wp11-v10-baseline-verified.log`), then the current v11 code upgraded that database and passed **76 tests, zero failures/errors** (`.research/sync-v10-upgrade.log`). The final upgrade also covers the explicit reader denial for the diagnostic One2many field. An earlier cache-preparation attempt ran zero addon tests and is not counted as a pass.
+
+Eleven new ORM cases cover later-page rollback within one resource, retained last-success/count on a later failure, all-resource/empty-list success, unchanged account-detail freshness/history, invalid remote IDs/shapes, configuration/error-text redaction, company/role boundaries, direct and nested relation mutation denial, connection identity freeze, busy-worker non-mutation and continued cron work on other connections. The complete pure suite remains **126 passed**; Ruff and compilation passed. Independent agent technical review found no material code issue. Business HTTP calls are mocked; source pagination modes and the canonical catalog pin were rechecked without changing pagination behavior.
+
+The v11 empty-core CE lifecycle harness passed on `mfierp_test_sync_final_clean` (`.research/sync-core-lifecycle.log`), verifying removal of 13 MFIERP models, 573 XML IDs, 27 access records, four crons and 36 menus with unrelated modules/base references unchanged. The new sync model participates in the harness's empty-data and cleanup checks. Licensed EE remains untested.
+
+`CURATED-REQ-WP07-RESOURCE-SYNC` adds one narrow `SOURCE_MAPPED` obligation: **8,065 total, 8,047 NOT_MAPPED, 14 SOURCE_MAPPED, four approval gates**. Matrix SHA-256: CSV `7aaf8c28e35dcf99064e7a8fe7d6e7554c6dbe22e1f91c6009972f9a426d0564`; summary `c6b82150411cf3e096c943fb799cb9d5ae7f82f53eb63bbcc94c0552c8aa1c0d`. No financial, edition, operator or live-UAT acceptance is promoted. Browser and new exact-head CI evidence are recorded only after observation.
+
+Playwright observed the administrator's native resource table in `mfierp_demo` using a labelled synthetic, dispatch-disabled and scheduled-sync-disabled connection. A mocked first full read followed by a client-page failure displayed 12 successful resources, one failed Clients row, its previous day's successful timestamp/count and the fixed Remote Authorization category. The overall last-sync timestamp remained old. No Fineract request was sent. Local screenshots are `output/playwright/sync-resource-status.png` and `sync-resource-table.png`. Initial localhost navigation/startup retries were needed; direct loopback loaded the diagnostic screen. The development browser also reported unrelated bus/real-time worker failures, so this is targeted screen evidence, not full UX/performance or notification acceptance.
+
+The local development archive `dist/mfierp-20.0.11.0.0.zip` contains 46 addon files, including the new model and tests. SHA-256: `cc33fb05c1ceaee00a940efbb2058ea6dc06fe52cc7426c7e05d2ac5347f1aea`. It is a review artifact, with no tag/release/deployment authorization. Exact-head standard-image CI is checked after publication.

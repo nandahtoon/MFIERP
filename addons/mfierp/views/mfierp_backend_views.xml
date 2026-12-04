@@ -28,6 +28,16 @@
                     </group>
                     <div class="alert alert-info" role="status">Service credentials are read from the deployment environment. Each connection belongs to one company and one Fineract tenant. Configure a dedicated account with the required remote permissions.</div>
                     <group string="Synchronization"><field name="last_sync"/><field name="sync_status"/></group>
+                    <group string="Resource Synchronization" groups="mfierp.group_manager">
+                        <div class="alert alert-info" role="status">Each resource is read independently. A failed resource retains its previous snapshots and successful-read timestamp. List synchronization does not refresh account transaction or schedule details. These are full reads, without page checkpoints or resume guarantees.</div>
+                        <field name="sync_ids" nolabel="1" colspan="2"><list create="false" edit="false" delete="false" decoration-danger="state == 'failed'">
+                            <field name="resource"/><field name="state" widget="badge"/>
+                            <field name="last_attempt_at" string="Attempted"/><field name="last_success_at" string="Last Success"/>
+                            <field name="last_success_count" string="Rows"/><field name="last_duration" string="Seconds"/>
+                            <field name="last_failure_at" optional="hide"/><field name="failure_count" optional="hide"/>
+                            <field name="error_class" string="Error"/><field name="http_status" optional="hide"/>
+                        </list></field>
+                    </group>
                     <group string="Runtime Provenance and Dispatch">
                         <group groups="mfierp.group_manager"><field name="expected_version"/><field name="expected_commit"/><field name="mutation_enabled"/></group>
                         <group><field name="observed_version"/><field name="observed_commit"/><field name="verified_at"/></group>

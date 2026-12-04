@@ -24,3 +24,5 @@ upload_checker,Review approved uploads,mfierp.upload,mfierp.group_checker,r,
 upload_company,Upload company boundary,mfierp.upload,,crud,"[('company_id', 'in', company_ids)]"
 datatable_reader,Registered data tables,mfierp.datatable,mfierp.group_reader,r,
 datatable_company,Registered table company boundary,mfierp.datatable,,crud,"[('company_id', 'in', company_ids)]"
+sync_manager,Resource synchronization status,mfierp.sync,mfierp.group_manager,r,
+sync_company,Resource synchronization company boundary,mfierp.sync,,crud,"[('company_id', 'in', company_ids)]"

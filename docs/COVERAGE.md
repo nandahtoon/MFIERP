@@ -1,6 +1,6 @@
 # Functional coverage
 
-The original focused workspace provides 21 reviewed write operations. Versions 20.0.2.0.0 through 20.0.9.0.0 add the extended typed workspace described below; 20.0.10.0.0 tightens outcome verification and historical status presentation. It does **not** establish full Mifos X feature parity. The table documents the focused screens; “remain upstream” means those dedicated screen workflows have not yet been verified, even where an underlying API form is now available.
+The original focused workspace provides 21 reviewed write operations. Versions 20.0.2.0.0 through 20.0.9.0.0 add the extended typed workspace described below; 20.0.10.0.0 tightens outcome verification and historical status presentation. Version 20.0.11.0.0 adds per-resource full-read failure isolation and synchronization diagnostics. These changes do **not** establish full Mifos X feature parity. The table documents the focused screens; “remain upstream” means those dedicated screen workflows have not yet been verified, even where an underlying API form is now available.
 
 ## Extended workspace
 
@@ -25,7 +25,7 @@ Files are copied into protected command storage with SHA-256 review evidence; by
 | Accounting | GL account and journal catalogs with purpose-specific remote projections for administrators | No automatic Odoo account.move posting, double-booking or local ledger synchronization; manual journal/reversal/closing remains upstream |
 | Reports | Report catalog; native table output with optional office/client/date/currency parameters | Maximum 5,000 output rows; report-specific parameters, Pentaho/export formats and SQL authoring remain upstream |
 | Controls | Maker/checker, company isolation, immutable payload, durable reservation, idempotency key, audit references and reconciliation | No office-level user isolation, business duplicate detection or automatic remote maker-checker completion |
-| Operations | Manual full sync; opt-in 15-minute sync; one-minute approved command dispatch | 50 pages per resource, 200 rows per page; bulk sync is atomic and requires all configured read permissions |
+| Operations | Manual full sync; opt-in 15-minute sync; per-resource failures and last-success status for administrators; one-minute approved command dispatch | Each resource full read is atomic within the surrounding Odoo transaction; expected remote/data failures leave other resource reads eligible to commit. Paged reads retain the 50-page/200-row limit; array responses remain one whole response. No checkpoint/resume or incremental sync |
 | Fixed/recurring deposits, shares, remittances, credit bureau, collateral, surveys, notifications, system administration | Not implemented | Use existing Mifos X workflows; add independently reviewed modules before claiming parity |
 
 ## Supported write operations
@@ -70,3 +70,9 @@ Operations → Loan Officer Reassignment accepts 1–100 explicit unique loan ID
 Scheduler start/stop can be reconciled by an administrator different from the maker, without inventing a resource ID, only after a fresh authenticated runtime-pinned GET confirms the exact expected boolean status and independent evidence is recorded. This exception is declared only for those two resource-less contracts. Negative IDs are rejected. Financial/resource applied completion remains blocked until reviewed authoritative verifiers exist; positive IDs alone do not meet that requirement.
 
 Remote audit and checker-queue reads expose bounded administrator-only metadata. Submitted command JSON and unknown/nested payloads are excluded before persistence; raw downloads are disabled for these specialized reads. Remote approval/rejection remains blocked until a verified, separate remote checker identity is implemented.
+
+## Read-only synchronization in 20.0.11.0.0
+
+Configuration → Fineract Connections → Resource Synchronization shows one administrator-only, company-bound status per registered resource. A later-page or malformed-record failure rolls back that resource's current attempt, retains its old snapshots and last-success evidence, and allows the next resource to run. The connection's overall last-sync timestamp advances only when all 13 resources succeed; a partial manual sync shows a warning. A busy connection rejects another manual full sync and is skipped by the scheduled sync worker. This serializes full sync and connection identity changes, without claiming all record-detail refreshes or upserts are globally serialized.
+
+The status retains attempt/success/failure times, rows in the last successful read, last-attempt duration and cumulative failures. Errors retain only fixed categories and an HTTP status when available. Missing remote IDs, non-integer/non-positive IDs and invalid reviewed nested shapes fail the resource rather than silently skipping malformed rows. Existing financial projections, account detail timestamps and historical-record retention are unchanged. No deletion, page checkpoint, delta filter, resume guarantee, rate-limit backoff or target-scale acceptance is implemented. See the [synchronization runbook](SYNCHRONIZATION.md), [source review](SOURCES.md#wp07-synchronization-review--2026-12-04) and [validation evidence](VALIDATION.md).

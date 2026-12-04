@@ -16,6 +16,10 @@ class FineractError(Exception):
         self.status = status
 
 
+class FineractDataError(FineractError):
+    """A reviewed response-data boundary rejected a malformed remote record."""
+
+
 def validate_url(url):
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username
